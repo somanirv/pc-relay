@@ -93,6 +93,11 @@ export async function createServer({ dbPath = process.env.DB_PATH || './data.db'
         return json(res, 200, { token });
       }
       const u = await authUser(req); if (!u) return json(res, 401, { error: 'auth' });
+      if (req.method === 'DELETE' && p === '/account') { // wipe-everywhere: remove this user's account, queued messages and uploaded blobs
+        for (const [sql, args] of [['DELETE FROM queue WHERE to_phone=?', [u.phone]], ['DELETE FROM queue WHERE from_phone=?', [u.phone]], ['DELETE FROM blobs WHERE owner=?', [u.phone]], ['DELETE FROM users WHERE phone=?', [u.phone]], ['DELETE FROM reg_codes WHERE phone=?', [u.phone]]]) await db.prepare(sql).run(...args);
+        for (const w of online.get(u.phone) || []) { try { w.close(); } catch {} } online.delete(u.phone);
+        return json(res, 200, { ok: true });
+      }
       if (req.method === 'POST' && p === '/contacts/match') { // client sends sha256 of E.164 numbers
         const { hashes } = JSON.parse(await body(req)); if (!Array.isArray(hashes) || hashes.length > 5000) return json(res, 400, { error: 'bad' });
         const out = []; for (let i = 0; i < hashes.length; i += 100) { const ch = hashes.slice(i, i + 100).map(String); const rows = await db.prepare('SELECT phone,phone_hash,id_pub,name,about FROM users WHERE phone_hash IN (' + ch.map(() => '?').join(',') + ')').all(...ch); for (const r of rows) if (r.phone !== u.phone) out.push({ phone: r.phone, idPub: r.id_pub, name: r.name, about: r.about }); }
@@ -122,6 +127,9 @@ export async function createServer({ dbPath = process.env.DB_PATH || './data.db'
       json(res, 404, { error: 'not found' });
     } catch (e) { json(res, 400, { error: 'bad request' }); }
   });
+  // retention: undelivered messages are kept 30 days, uploaded media/voice 7 days, then deleted
+  const purge = async () => { try { await db.prepare('DELETE FROM queue WHERE ts<?').run(Date.now() - 30 * 864e5); await db.prepare('DELETE FROM blobs WHERE ts<?').run(Date.now() - 7 * 864e5); } catch {} };
+  purge(); setInterval(purge, 6 * 3600e3).unref();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 25e6 });
   server.on('upgrade', async (req, sock, head) => {
     const u = await authUser(req); if (!u) { sock.destroy(); return; }
