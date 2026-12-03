@@ -77,7 +77,7 @@ export async function createServer({ dbPath = process.env.DB_PATH || './data.db'
         const _al = (process.env.ALLOWED_PHONES || '').split(',').map(x => x.trim());
         const skip = process.env.SKIP_CODE === '1' && (_al.includes('*') || _al.includes(phone));
         if (skip) {
-          if (await db.prepare('SELECT 1 FROM users WHERE phone=?').get(phone)) return json(res, 403, { error: 'already registered' });
+          // test mode: re-registering a number replaces the old registration
           const token = randomBytes(32).toString('base64url');
           await db.prepare('INSERT OR REPLACE INTO users(phone,phone_hash,id_pub,token_hash,name,about,created) VALUES(?,?,?,?,?,?,?)').run(phone, sha256(phone), idPub, sha256(token), name || '', 'Hey there!', Date.now());
           return json(res, 200, { token });
