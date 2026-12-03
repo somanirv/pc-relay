@@ -72,6 +72,14 @@ export async function createServer({ dbPath = process.env.DB_PATH || './data.db'
       if (req.method === 'POST' && p === '/register') {
         const { phone, code, idPub, name } = JSON.parse(await body(req));
         if (!phoneOk(phone) || !idPub) return json(res, 400, { error: 'bad request' });
+        // TEST-ONLY switch: SKIP_CODE=1 lets numbers listed in ALLOWED_PHONES register without a code, once each. Remove before real use.
+        const skip = process.env.SKIP_CODE === '1' && (process.env.ALLOWED_PHONES || '').split(',').map(x => x.trim()).includes(phone);
+        if (skip) {
+          if (await db.prepare('SELECT 1 FROM users WHERE phone=?').get(phone)) return json(res, 403, { error: 'already registered' });
+          const token = randomBytes(32).toString('base64url');
+          await db.prepare('INSERT OR REPLACE INTO users(phone,phone_hash,id_pub,token_hash,name,about,created) VALUES(?,?,?,?,?,?,?)').run(phone, sha256(phone), idPub, sha256(token), name || '', 'Hey there!', Date.now());
+          return json(res, 200, { token });
+        }
         const rc = (await db.prepare('SELECT * FROM reg_codes WHERE phone=?').get(phone));
         if (!rc || rc.used || rc.tries >= 5 || Date.now() > rc.exp) return json(res, 403, { error: 'invalid code' });
         (await db.prepare('UPDATE reg_codes SET tries=tries+1 WHERE phone=?').run(phone));
