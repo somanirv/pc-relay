@@ -73,7 +73,8 @@ export async function createServer({ dbPath = process.env.DB_PATH || './data.db'
         const { phone, code, idPub, name } = JSON.parse(await body(req));
         if (!phoneOk(phone) || !idPub) return json(res, 400, { error: 'bad request' });
         // TEST-ONLY switch: SKIP_CODE=1 lets numbers listed in ALLOWED_PHONES register without a code, once each. Remove before real use.
-        const skip = process.env.SKIP_CODE === '1' && (process.env.ALLOWED_PHONES || '').split(',').map(x => x.trim()).includes(phone);
+        const _al = (process.env.ALLOWED_PHONES || '').split(',').map(x => x.trim());
+        const skip = process.env.SKIP_CODE === '1' && (_al.includes('*') || _al.includes(phone));
         if (skip) {
           if (await db.prepare('SELECT 1 FROM users WHERE phone=?').get(phone)) return json(res, 403, { error: 'already registered' });
           const token = randomBytes(32).toString('base64url');
