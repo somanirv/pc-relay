@@ -56,6 +56,7 @@ export async function createServer({ dbPath = process.env.DB_PATH || './data.db'
         return json(res, 200, { phone, code, expiresInMinutes: 60 });
       }
       if (req.method === 'GET' && p === '/admin') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(ADMIN_PAGE); }
+      if (req.method === 'GET' && p.startsWith('/m/')) { const n = p.slice(3).replace(/\D/g, '').slice(0, 15); const t = 'pcchat://m/' + n; res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;text-align:center;padding:40px"><p>Open chat with +' + n + '</p><p><a href="' + t + '" style="background:#1fa855;color:#fff;padding:12px 24px;border-radius:24px;text-decoration:none">Open in app</a></p><script>location.href="' + t + '"</script>'); }
       if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true });
       if (req.method === 'POST' && p === '/register/start') { // emails a 6-digit code to the pre-approved email; same reply whether or not allowed
         const { phone } = JSON.parse(await body(req)); const a = phoneOk(phone) && (await db.prepare('SELECT email FROM allowed WHERE phone=?').get(phone));
@@ -94,8 +95,7 @@ export async function createServer({ dbPath = process.env.DB_PATH || './data.db'
       const u = await authUser(req); if (!u) return json(res, 401, { error: 'auth' });
       if (req.method === 'POST' && p === '/contacts/match') { // client sends sha256 of E.164 numbers
         const { hashes } = JSON.parse(await body(req)); if (!Array.isArray(hashes) || hashes.length > 5000) return json(res, 400, { error: 'bad' });
-        const q = { get: (h) => db.prepare('SELECT phone,phone_hash,id_pub,name,about FROM users WHERE phone_hash=?').get(h) };
-        const out = []; for (const h of hashes) { const r = await q.get(h); if (r && r.phone !== u.phone) out.push({ phone: r.phone, idPub: r.id_pub, name: r.name, about: r.about }); }
+        const out = []; for (let i = 0; i < hashes.length; i += 100) { const ch = hashes.slice(i, i + 100).map(String); const rows = await db.prepare('SELECT phone,phone_hash,id_pub,name,about FROM users WHERE phone_hash IN (' + ch.map(() => '?').join(',') + ')').all(...ch); for (const r of rows) if (r.phone !== u.phone) out.push({ phone: r.phone, idPub: r.id_pub, name: r.name, about: r.about }); }
         return json(res, 200, { matches: out });
       }
       if (req.method === 'GET' && p.startsWith('/user/')) {
