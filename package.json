@@ -1,0 +1,1 @@
+{"name":"private-chat-server","version":"0.1.0","type":"module","engines":{"node":">=22"},"scripts":{"start":"node server.js","test":"node test.js"},"dependencies":{"nodemailer":"^10.6.3","pg":"^8.23.1","ws":"^8.18.0"}}
