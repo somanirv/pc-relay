@@ -98,6 +98,8 @@ export async function createServer({ dbPath = process.env.DB_PATH || './data.db'
         for (const w of online.get(u.phone) || []) { try { w.close(); } catch {} } online.delete(u.phone);
         return json(res, 200, { ok: true });
       }
+      if (req.method === 'POST' && p === '/contacts/match') { // rate limit: 12 lookups/hour per user (discourages number enumeration)
+        globalThis.__rl ??= new Map(); const now = Date.now(); const a = (globalThis.__rl.get(u.phone) || []).filter(t => now - t < 36e5); if (a.length >= 12) return json(res, 429, { error: 'slow down' }); a.push(now); globalThis.__rl.set(u.phone, a); }
       if (req.method === 'POST' && p === '/contacts/match') { // client sends sha256 of E.164 numbers
         const { hashes } = JSON.parse(await body(req)); if (!Array.isArray(hashes) || hashes.length > 5000) return json(res, 400, { error: 'bad' });
         const out = []; for (let i = 0; i < hashes.length; i += 100) { const ch = hashes.slice(i, i + 100).map(String); const rows = await db.prepare('SELECT phone,phone_hash,id_pub,name,about FROM users WHERE phone_hash IN (' + ch.map(() => '?').join(',') + ')').all(...ch); for (const r of rows) if (r.phone !== u.phone) out.push({ phone: r.phone, idPub: r.id_pub, name: r.name, about: r.about }); }
